@@ -1,0 +1,35 @@
+@import "tailwindcss";
+
+@layer base {
+  html, body {
+    overscroll-behavior-y: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+}
+
+.felt-surface {
+  background: radial-gradient(ellipse at 50% 25%, #165e44 0%, #0d3f2d 55%, #08271c 100%);
+}
+
+.felt-arc {
+  border: 1.5px solid rgba(212, 175, 55, 0.22);
+}
+
+.gold-glow {
+  box-shadow: 0 0 0 2px rgba(245, 201, 76, 0.75), 0 0 22px rgba(245, 201, 76, 0.22);
+}
+
+@keyframes card-deal {
+  from {
+    opacity: 0;
+    transform: translateY(-10px) scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-card-deal {
+  animation: card-deal 160ms ease-out both;
+}
