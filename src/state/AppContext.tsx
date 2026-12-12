@@ -12,7 +12,7 @@ import type {
 import { LocalStorageRepository } from './localStorageRepo';
 import { createDefaultProfile, type ProgressRepository } from './repository';
 
-export type NavTab = 'table' | 'strategy' | 'counting' | 'stats';
+export type NavTab = 'table' | 'strategy' | 'counting' | 'bankroll' | 'stats';
 
 interface AppContextValue {
   profile: UserProfile;

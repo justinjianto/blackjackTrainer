@@ -343,6 +343,329 @@ describe('Independent First-Principles EV Cross-Check (Anti-Hallucination)', () 
             `${rules.presetId} Pair ${p},${p} vs ${up}: strategy chose ${advice.resolvedAction} (EV ${chosenEv.toFixed(4)}) vs best EV ${bestEv.toFixed(4)} (gap ${gap.toFixed(4)})`
           ).toBeLessThan(FINITE_DECK_BOUNDARY_TOLERANCE);
         }
+
+        // 4. 3-card / fallback hands (only HIT and STAND legal)
+        const hitStandOnly: PlayerAction[] = ['HIT', 'STAND'];
+        for (let total = 5; total <= 19; total++) {
+          const hand = makeHardCards(total);
+          const advice = getOptimalPlay(hand, up, rules, hitStandOnly);
+          const evMap: Record<string, number> = {
+            STAND: upSolver.evStand(total),
+            HIT: upSolver.evHit(total, false),
+          };
+          const bestEv = Math.max(...Object.values(evMap));
+          const chosenEv = evMap[advice.resolvedAction];
+          const gap = bestEv - chosenEv;
+          expect(
+            gap,
+            `${rules.presetId} 3-card Hard ${total} vs ${up}: chose ${advice.resolvedAction} (gap ${gap.toFixed(4)})`
+          ).toBeLessThan(FINITE_DECK_BOUNDARY_TOLERANCE);
+        }
+
+        for (let total = 13; total <= 20; total++) {
+          const kicker = String(total - 11) as Rank;
+          const hand: [Card, Card] = [card('A'), card(kicker)];
+          const advice = getOptimalPlay(hand, up, rules, hitStandOnly);
+          const evMap: Record<string, number> = {
+            STAND: upSolver.evStand(total),
+            HIT: upSolver.evHit(total, true),
+          };
+          const bestEv = Math.max(...Object.values(evMap));
+          const chosenEv = evMap[advice.resolvedAction];
+          const gap = bestEv - chosenEv;
+          expect(
+            gap,
+            `${rules.presetId} 3-card Soft ${total} vs ${up}: chose ${advice.resolvedAction} (gap ${gap.toFixed(4)})`
+          ).toBeLessThan(FINITE_DECK_BOUNDARY_TOLERANCE);
+        }
+
+        // 5. Max-split pairs (SPLIT illegal, HIT/STAND/DOUBLE legal)
+        const noSplitLegal: PlayerAction[] = ['HIT', 'STAND', 'DOUBLE'];
+        for (const p of UPCARD_KEYS) {
+          const rank: Rank = p === '10' ? 'K' : p;
+          const hand: [Card, Card] = [card(rank), card(rank)];
+          const advice = getOptimalPlay(hand, up, rules, noSplitLegal, true);
+          const total = p === 'A' ? 12 : Number(p) * 2;
+          const isSoft = p === 'A';
+          const evMap: Record<string, number> = {
+            STAND: upSolver.evStand(total),
+            HIT: upSolver.evHit(total, isSoft),
+            DOUBLE: upSolver.evDouble(total, isSoft),
+          };
+          const bestEv = Math.max(...Object.values(evMap));
+          const chosenEv = evMap[advice.resolvedAction];
+          const gap = bestEv - chosenEv;
+          expect(
+            gap,
+            `${rules.presetId} No-Split Pair ${p},${p} vs ${up}: chose ${advice.resolvedAction} (gap ${gap.toFixed(4)})`
+          ).toBeLessThan(FINITE_DECK_BOUNDARY_TOLERANCE);
+        }
+      }
+    }
+  );
+
+  /**
+   * Finite-deck card-removal EV solver for 1-Deck and 2-Deck games:
+   * conditions draw probabilities on removing the player's 2 cards and dealer's upcard
+   * from a finite shoe of `decks * 52` cards.
+   */
+  function createFiniteRemovalProb(decks: number, removedValues: number[]): Record<number, number> {
+    const counts: Record<number, number> = {
+      2: 4 * decks,
+      3: 4 * decks,
+      4: 4 * decks,
+      5: 4 * decks,
+      6: 4 * decks,
+      7: 4 * decks,
+      8: 4 * decks,
+      9: 4 * decks,
+      10: 16 * decks,
+      11: 4 * decks,
+    };
+    let total = 52 * decks;
+    for (const v of removedValues) {
+      counts[v] = Math.max(0, counts[v] - 1);
+      total -= 1;
+    }
+    const prob: Record<number, number> = {};
+    for (const v of CARD_VALUES) {
+      prob[v] = counts[v] / total;
+    }
+    return prob;
+  }
+
+  function solveFiniteDeckHand(
+    decks: number,
+    h17: boolean,
+    das: boolean,
+    upcard: UpcardKey,
+    c1: number,
+    c2: number
+  ) {
+    const upVal = upcard === 'A' ? 11 : Number(upcard);
+    const prob = createFiniteRemovalProb(decks, [c1, c2, upVal]);
+
+    const dMemo = new Map<string, DealerDist>();
+    function solveDealer(total: number, isSoft: boolean): DealerDist {
+      if (total > 21) return { 17: 0, 18: 0, 19: 0, 20: 0, 21: 0, bust: 1 };
+      const shouldHit = total < 17 || (h17 && total === 17 && isSoft);
+      if (!shouldHit) {
+        const dist: DealerDist = { 17: 0, 18: 0, 19: 0, 20: 0, 21: 0, bust: 0 };
+        dist[total as 17 | 18 | 19 | 20 | 21] = 1;
+        return dist;
+      }
+      const key = `${total}_${isSoft ? 1 : 0}`;
+      const cached = dMemo.get(key);
+      if (cached) return cached;
+      const acc: DealerDist = { 17: 0, 18: 0, 19: 0, 20: 0, 21: 0, bust: 0 };
+      for (const cv of CARD_VALUES) {
+        const p = prob[cv];
+        const next = addCardToTotal(total, isSoft, cv);
+        const sub = solveDealer(next.total, next.isSoft);
+        acc[17] += p * sub[17];
+        acc[18] += p * sub[18];
+        acc[19] += p * sub[19];
+        acc[20] += p * sub[20];
+        acc[21] += p * sub[21];
+        acc.bust += p * sub.bust;
+      }
+      dMemo.set(key, acc);
+      return acc;
+    }
+
+    const dist: DealerDist = { 17: 0, 18: 0, 19: 0, 20: 0, 21: 0, bust: 0 };
+    const norm = upcard === '10' ? 1 - prob[11] : upcard === 'A' ? 1 - prob[10] : 1;
+    for (const hole of CARD_VALUES) {
+      if (upcard === '10' && hole === 11) continue;
+      if (upcard === 'A' && hole === 10) continue;
+      const p = prob[hole] / norm;
+      const next = addCardToTotal(upVal, upcard === 'A', hole);
+      const sub = solveDealer(next.total, next.isSoft);
+      dist[17] += p * sub[17];
+      dist[18] += p * sub[18];
+      dist[19] += p * sub[19];
+      dist[20] += p * sub[20];
+      dist[21] += p * sub[21];
+      dist.bust += p * sub.bust;
+    }
+
+    function evStand(total: number): number {
+      if (total > 21) return -1;
+      let ev = dist.bust;
+      for (const d of [17, 18, 19, 20, 21] as const) {
+        if (total > d) ev += dist[d];
+        else if (total < d) ev -= dist[d];
+      }
+      return ev;
+    }
+
+    const hitMemo = new Map<string, number>();
+    function evHit(total: number, isSoft: boolean): number {
+      if (total >= 21) return -1;
+      const key = `${total}_${isSoft ? 1 : 0}`;
+      const cached = hitMemo.get(key);
+      if (cached !== undefined) return cached;
+      let ev = 0;
+      for (const cv of CARD_VALUES) {
+        const next = addCardToTotal(total, isSoft, cv);
+        const nextVal = next.total > 21 ? -1 : Math.max(evStand(next.total), evHit(next.total, next.isSoft));
+        ev += prob[cv] * nextVal;
+      }
+      hitMemo.set(key, ev);
+      return ev;
+    }
+
+    function evDouble(total: number, isSoft: boolean): number {
+      let ev = 0;
+      for (const cv of CARD_VALUES) {
+        const next = addCardToTotal(total, isSoft, cv);
+        ev += prob[cv] * evStand(next.total);
+      }
+      return 2 * ev;
+    }
+
+    function evSplit(pairVal: number): number {
+      const post = (cv: number) => {
+        const st = addCardToTotal(pairVal, pairVal === 11, cv);
+        if (pairVal === 11) return evStand(st.total);
+        let best = Math.max(evStand(st.total), evHit(st.total, st.isSoft));
+        if (das) best = Math.max(best, evDouble(st.total, st.isSoft));
+        return best;
+      };
+      if (pairVal === 11) {
+        let single = 0;
+        for (const cv of CARD_VALUES) single += prob[cv] * post(cv);
+        return 2 * single;
+      }
+      const sMemo = new Map<string, number>();
+      function dp(unplayed: number, splitsUsed: number): number {
+        if (unplayed === 0) return 0;
+        const k = `${unplayed}_${splitsUsed}`;
+        const cached = sMemo.get(k);
+        if (cached !== undefined) return cached;
+        let ev = 0;
+        for (const cv of CARD_VALUES) {
+          const playNow = post(cv) + dp(unplayed - 1, splitsUsed);
+          if (cv === pairVal && splitsUsed < 3) {
+            ev += prob[cv] * Math.max(playNow, dp(unplayed + 1, splitsUsed + 1));
+          } else {
+            ev += prob[cv] * playNow;
+          }
+        }
+        sMemo.set(k, ev);
+        return ev;
+      }
+      return dp(2, 1);
+    }
+
+    return { evStand, evHit, evDouble, evSplit, evSurrender: () => -0.5 };
+  }
+
+  const finiteDeckConfigs: { name: string; rules: RulesConfig }[] = [
+    { name: 'Double Deck H17 (DAS, no LS)', rules: RULE_PRESETS.vegas_double_deck.config },
+    {
+      name: 'Double Deck S17 (DAS, LS)',
+      rules: { ...RULE_PRESETS.vegas_double_deck.config, dealerHitsSoft17: false, lateSurrender: true },
+    },
+    {
+      name: 'Single Deck H17 (DAS, no LS)',
+      rules: { ...RULE_PRESETS.vegas_double_deck.config, decks: 1, dealerHitsSoft17: true, lateSurrender: false },
+    },
+    {
+      name: 'Single Deck S17 (DAS, no LS)',
+      rules: { ...RULE_PRESETS.vegas_double_deck.config, decks: 1, dealerHitsSoft17: false, lateSurrender: false },
+    },
+    {
+      name: 'Single Deck H17 (NDAS, no LS)',
+      rules: {
+        ...RULE_PRESETS.vegas_double_deck.config,
+        decks: 1,
+        dealerHitsSoft17: true,
+        doubleAfterSplit: false,
+        lateSurrender: false,
+      },
+    },
+  ];
+
+  // Composition-dependent single-deck boundary tolerance (slightly wider because total-dependent
+  // basic strategy averages across all 2-card compositions of a given total, e.g. 10+2 vs 7+5)
+  const SINGLE_DECK_TOLERANCE = 0.025;
+
+  it.each(finiteDeckConfigs)(
+    'verifies EVERY Hard, Soft, and Pair cell with finite-deck card removal for $name',
+    ({ rules }) => {
+      const legalNonPair: PlayerAction[] = rules.lateSurrender
+        ? ['HIT', 'STAND', 'DOUBLE', 'SURRENDER']
+        : ['HIT', 'STAND', 'DOUBLE'];
+      const legalPair: PlayerAction[] = rules.lateSurrender
+        ? ['HIT', 'STAND', 'DOUBLE', 'SPLIT', 'SURRENDER']
+        : ['HIT', 'STAND', 'DOUBLE', 'SPLIT'];
+
+      for (const up of UPCARD_KEYS) {
+        // Hard 5..19
+        for (let total = 5; total <= 19; total++) {
+          const hand = makeHardCards(total);
+          const v0 = Number(hand[0].rank);
+          const v1 = Number(hand[1].rank);
+          const s = solveFiniteDeckHand(rules.decks, rules.dealerHitsSoft17, rules.doubleAfterSplit, up, v0, v1);
+          const advice = getOptimalPlay(hand, up, rules, legalNonPair);
+          const evMap: Record<string, number> = {
+            STAND: s.evStand(total),
+            HIT: s.evHit(total, false),
+            DOUBLE: s.evDouble(total, false),
+          };
+          if (rules.lateSurrender) evMap.SURRENDER = s.evSurrender();
+          const bestEv = Math.max(...Object.values(evMap));
+          const gap = bestEv - evMap[advice.resolvedAction];
+          expect(
+            gap,
+            `${rules.decks}D ${rules.dealerHitsSoft17 ? 'H17' : 'S17'} Hard ${total} vs ${up}: chose ${advice.resolvedAction} (gap ${gap.toFixed(4)})`
+          ).toBeLessThan(SINGLE_DECK_TOLERANCE);
+        }
+
+        // Soft 13..20
+        for (let total = 13; total <= 20; total++) {
+          const kicker = total - 11;
+          const hand: [Card, Card] = [card('A'), card(String(kicker) as Rank)];
+          const s = solveFiniteDeckHand(rules.decks, rules.dealerHitsSoft17, rules.doubleAfterSplit, up, 11, kicker);
+          const advice = getOptimalPlay(hand, up, rules, legalNonPair);
+          const evMap: Record<string, number> = {
+            STAND: s.evStand(total),
+            HIT: s.evHit(total, true),
+            DOUBLE: s.evDouble(total, true),
+          };
+          if (rules.lateSurrender) evMap.SURRENDER = s.evSurrender();
+          const bestEv = Math.max(...Object.values(evMap));
+          const gap = bestEv - evMap[advice.resolvedAction];
+          expect(
+            gap,
+            `${rules.decks}D ${rules.dealerHitsSoft17 ? 'H17' : 'S17'} Soft ${total} vs ${up}: chose ${advice.resolvedAction} (gap ${gap.toFixed(4)})`
+          ).toBeLessThan(SINGLE_DECK_TOLERANCE);
+        }
+
+        // Pairs 2,2..A,A
+        for (const p of UPCARD_KEYS) {
+          const rank: Rank = p === '10' ? 'K' : p;
+          const val = p === 'A' ? 11 : Number(p);
+          const hand: [Card, Card] = [card(rank), card(rank)];
+          const s = solveFiniteDeckHand(rules.decks, rules.dealerHitsSoft17, rules.doubleAfterSplit, up, val, val);
+          const advice = getOptimalPlay(hand, up, rules, legalPair);
+          const total = p === 'A' ? 12 : val * 2;
+          const isSoft = p === 'A';
+          const evMap: Record<string, number> = {
+            STAND: s.evStand(total),
+            HIT: s.evHit(total, isSoft),
+            DOUBLE: s.evDouble(total, isSoft),
+            SPLIT: s.evSplit(val),
+          };
+          if (rules.lateSurrender) evMap.SURRENDER = s.evSurrender();
+          const bestEv = Math.max(...Object.values(evMap));
+          const gap = bestEv - evMap[advice.resolvedAction];
+          expect(
+            gap,
+            `${rules.decks}D ${rules.dealerHitsSoft17 ? 'H17' : 'S17'} Pair ${p},${p} vs ${up}: chose ${advice.resolvedAction} (gap ${gap.toFixed(4)})`
+          ).toBeLessThan(SINGLE_DECK_TOLERANCE);
+        }
       }
     }
   );

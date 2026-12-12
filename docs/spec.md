@@ -279,15 +279,15 @@ Columns: Dealer upcard `2, 3, 4, 5, 6, 7, 8, 9, 10, A`
    - `Pair 8,8 vs A` → `Rp`
 2. **If `rules.decks === 2` (Double Deck):**
    - `Hard 9 vs 2` → `Dh`
-   - `Hard 11 vs A` → `Dh` *(for both S17 & H17)*
    - `Pair 6,6 vs 2` → `P` *(split even without DAS)*
-   - If `!rules.dealerHitsSoft17` (2D S17): `Soft 18 (A,7) vs A` → `S`
 3. **If `rules.decks === 1` (Single Deck):**
    - Includes all 2-Deck overlays above, plus:
    - `Hard 8 vs 5, 6` → `Dh`
+   - `Hard 11 vs A` → `Dh` *(for both S17 & H17)*
    - `Soft 13 (A,2) vs 4` → `Dh`
    - `Soft 14 (A,3) vs 4` → `Dh`
    - `Soft 17 (A,6) vs 2` → `Dh`
+   - If `!rules.dealerHitsSoft17` (1D S17): `Soft 18 (A,7) vs A` → `S`
    - `Soft 19 (A,8) vs 6` → `Ds` *(for both S17 & H17)*
    - `Pair 2,2 vs 3` → `P` *(even without DAS)*
    - `Pair 4,4 vs 4` → `Ph`

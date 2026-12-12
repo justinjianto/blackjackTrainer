@@ -3,8 +3,10 @@ import { RULE_PRESETS } from '../rules';
 import { UPCARD_KEYS } from '../shoe';
 import {
   buildStrategyCharts,
+  getExplanation,
   getInsuranceAdvice,
   getOptimalPlay,
+  resolveChartCode,
 } from '../strategy';
 import type { Card, PlayerAction, Rank, RulesConfig, UpcardKey } from '../types';
 
@@ -112,18 +114,20 @@ describe('Basic Strategy — published charts & rule variations', () => {
     const ddS17: RulesConfig = { ...ddH17, dealerHitsSoft17: false };
     const sdH17: RulesConfig = { ...ddH17, decks: 1 };
 
-    // 2D: 9 vs 2 -> Double
+    // 2D: 9 vs 2 -> Double; 11 vs A -> Double in 2D H17, Hit in 2D S17; Soft 18 vs A -> Hit in both 2D H17 & S17
     expect(getOptimalPlay([card('5'), card('4')], '2', ddH17, ALL_ACTIONS).resolvedAction).toBe('DOUBLE');
-    // 2D S17: 11 vs A -> Double, Soft 18 vs A -> Stand
-    expect(getOptimalPlay([card('6'), card('5')], 'A', ddS17, ALL_ACTIONS).resolvedAction).toBe('DOUBLE');
-    expect(getOptimalPlay([card('A'), card('7')], 'A', ddS17, ALL_ACTIONS).resolvedAction).toBe('STAND');
-    // 2D H17: Soft 18 vs A -> Hit
+    expect(getOptimalPlay([card('6'), card('5')], 'A', ddH17, ALL_ACTIONS).resolvedAction).toBe('DOUBLE');
+    expect(getOptimalPlay([card('6'), card('5')], 'A', ddS17, ALL_ACTIONS).resolvedAction).toBe('HIT');
+    expect(getOptimalPlay([card('A'), card('7')], 'A', ddS17, ALL_ACTIONS).resolvedAction).toBe('HIT');
     expect(getOptimalPlay([card('A'), card('7')], 'A', ddH17, ALL_ACTIONS).resolvedAction).toBe('HIT');
 
-    // 1D: 8 vs 5,6 -> Double; A,6 vs 2 -> Double; 7,7 vs 8 -> Split (DAS)
+    // 1D: 8 vs 5,6 -> Double; A,6 vs 2 -> Double; 7,7 vs 8 -> Split (DAS); 1D S17 11 vs A -> Double, Soft 18 vs A -> Stand
+    const sdS17: RulesConfig = { ...sdH17, dealerHitsSoft17: false };
     expect(getOptimalPlay([card('5'), card('3')], '6', sdH17, ALL_ACTIONS).resolvedAction).toBe('DOUBLE');
     expect(getOptimalPlay([card('A'), card('6')], '2', sdH17, ALL_ACTIONS).resolvedAction).toBe('DOUBLE');
     expect(getOptimalPlay([card('7'), card('7')], '8', sdH17, ALL_ACTIONS).resolvedAction).toBe('SPLIT');
+    expect(getOptimalPlay([card('6'), card('5')], 'A', sdS17, ALL_ACTIONS).resolvedAction).toBe('DOUBLE');
+    expect(getOptimalPlay([card('A'), card('7')], 'A', sdS17, ALL_ACTIONS).resolvedAction).toBe('STAND');
   });
 
   it('upholds strict anti-hallucination invariants across all presets and all cells', () => {
@@ -181,5 +185,41 @@ describe('Basic Strategy — published charts & rule variations', () => {
 
     // Basic Strategy ALWAYS declines insurance
     expect(getInsuranceAdvice().optimalAction).toBe('DECLINE_INSURANCE');
+  });
+
+  it('never claims Hard 12+ cannot bust and gives accurate explanations across all hard totals', () => {
+    const ruleVariants: RulesConfig[] = [
+      RULE_PRESETS.vegas_strip_6d.config,
+      RULE_PRESETS.vegas_s17_6d.config,
+      RULE_PRESETS.vegas_double_deck.config,
+      { ...RULE_PRESETS.vegas_strip_6d.config, doubleAfterSplit: false, lateSurrender: false },
+      { ...RULE_PRESETS.vegas_strip_6d.config, decks: 1 },
+    ];
+
+    for (const rules of ruleVariants) {
+      const charts = buildStrategyCharts(rules);
+      const legalForRules: PlayerAction[] = rules.lateSurrender
+        ? ['HIT', 'STAND', 'DOUBLE', 'SPLIT', 'SURRENDER']
+        : ['HIT', 'STAND', 'DOUBLE', 'SPLIT'];
+
+      for (let h = 12; h <= 21; h++) {
+        for (const up of UPCARD_KEYS) {
+          const code = charts.hard[h][up];
+          const { action } = resolveChartCode(code, legalForRules, rules);
+          const explanation = getExplanation('hard', h, up, action, rules);
+          expect(explanation.toLowerCase()).not.toContain('cannot bust');
+          expect(explanation.toLowerCase()).not.toContain('always hit');
+        }
+      }
+    }
+
+    // Specific check: Hard 12 vs 7-A gives a hitting explanation mentioning 10-values busting 12
+    const h17 = RULE_PRESETS.vegas_strip_6d.config;
+    for (const up of ['7', '8', '9', '10', 'A'] as UpcardKey[]) {
+      const advice = getOptimalPlay([card('10'), card('2')], up, h17, ALL_ACTIONS);
+      expect(advice.resolvedAction).toBe('HIT');
+      expect(advice.explanation).toContain(`Hit Hard 12 vs. ${up}`);
+      expect(advice.explanation.toLowerCase()).not.toContain('cannot bust');
+    }
   });
 });

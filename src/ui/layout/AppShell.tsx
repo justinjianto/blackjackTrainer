@@ -1,11 +1,12 @@
 import React from 'react';
-import { BarChart3, Brain, Calculator, Spade } from 'lucide-react';
+import { BarChart3, Brain, Calculator, Spade, Wallet } from 'lucide-react';
 import { type NavTab, useApp } from '../../state/AppContext';
 
 const TABS: { id: NavTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
   { id: 'table', label: 'Table', icon: Spade },
   { id: 'strategy', label: 'Strategy', icon: Brain },
   { id: 'counting', label: 'Counting', icon: Calculator },
+  { id: 'bankroll', label: 'Bankroll', icon: Wallet },
   { id: 'stats', label: 'Stats & Rules', icon: BarChart3 },
 ];
 
@@ -63,20 +64,21 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-[#06140f]/95 backdrop-blur border-t border-emerald-900/80 pb-[env(safe-area-inset-bottom)]"
         aria-label="Mobile navigation"
       >
-        <div className="grid grid-cols-4 h-16">
+        <div className="grid grid-cols-5 h-16">
           {TABS.map((tab) => {
             const Icon = tab.icon;
             const active = activeTab === tab.id;
+            const shortLabel = tab.id === 'stats' ? 'Stats' : tab.label;
             return (
               <button
                 key={tab.id}
                 onClick={() => setActiveTab(tab.id)}
-                className={`flex flex-col items-center justify-center gap-1 text-[11px] font-bold transition cursor-pointer ${
+                className={`flex flex-col items-center justify-center gap-1 text-[10px] font-bold transition cursor-pointer ${
                   active ? 'text-amber-300' : 'text-slate-400'
                 }`}
               >
                 <Icon className="w-5 h-5" />
-                <span>{tab.label}</span>
+                <span>{shortLabel}</span>
               </button>
             );
           })}

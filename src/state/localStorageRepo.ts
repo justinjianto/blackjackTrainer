@@ -10,6 +10,7 @@ import type {
 import {
   createDefaultProfile,
   DEFAULT_BANKROLL,
+  DEFAULT_BANKROLL_PLAN,
   MAX_RECENT_COUNTING_RUNS,
   MAX_RECENT_MISTAKES,
   type ProgressRepository,
@@ -89,6 +90,39 @@ export function validateAndSanitizeProfile(raw: unknown): UserProfile {
       : DEFAULT_BANKROLL;
 
   const rawPrefs = (obj.preferences ?? {}) as Record<string, unknown>;
+  const rawPlan = (rawPrefs.bankrollPlan ?? {}) as Record<string, unknown>;
+  const bankrollPlan = {
+    mode: rawPlan.mode === 'counting' ? ('counting' as const) : ('recreational' as const),
+    unitSize:
+      typeof rawPlan.unitSize === 'number' && rawPlan.unitSize >= 5 && rawPlan.unitSize <= 5000
+        ? Math.floor(rawPlan.unitSize)
+        : DEFAULT_BANKROLL_PLAN.unitSize,
+    tableMax:
+      typeof rawPlan.tableMax === 'number' && rawPlan.tableMax >= 25 && rawPlan.tableMax <= 50000
+        ? Math.floor(rawPlan.tableMax)
+        : DEFAULT_BANKROLL_PLAN.tableMax,
+    spreadPreset:
+      rawPlan.spreadPreset === '1_6' || rawPlan.spreadPreset === '1_8' || rawPlan.spreadPreset === '1_12'
+        ? rawPlan.spreadPreset
+        : DEFAULT_BANKROLL_PLAN.spreadPreset,
+    kellyFraction:
+      rawPlan.kellyFraction === 1 || rawPlan.kellyFraction === 0.5 || rawPlan.kellyFraction === 0.25
+        ? rawPlan.kellyFraction
+        : DEFAULT_BANKROLL_PLAN.kellyFraction,
+    stopLossUnits:
+      typeof rawPlan.stopLossUnits === 'number' && rawPlan.stopLossUnits >= 5 && rawPlan.stopLossUnits <= 500
+        ? Math.floor(rawPlan.stopLossUnits)
+        : DEFAULT_BANKROLL_PLAN.stopLossUnits,
+    winGoalUnits:
+      typeof rawPlan.winGoalUnits === 'number' && rawPlan.winGoalUnits >= 5 && rawPlan.winGoalUnits <= 500
+        ? Math.floor(rawPlan.winGoalUnits)
+        : DEFAULT_BANKROLL_PLAN.winGoalUnits,
+    showBetAdvisorOnTable:
+      typeof rawPlan.showBetAdvisorOnTable === 'boolean'
+        ? rawPlan.showBetAdvisorOnTable
+        : DEFAULT_BANKROLL_PLAN.showBetAdvisorOnTable,
+  };
+
   const preferences: UserPreferences = {
     coachMode: typeof rawPrefs.coachMode === 'boolean' ? rawPrefs.coachMode : def.preferences.coachMode,
     showCountHud:
@@ -97,6 +131,7 @@ export function validateAndSanitizeProfile(raw: unknown): UserProfile {
       typeof rawPrefs.countCheckInterval === 'number' && rawPrefs.countCheckInterval >= 0
         ? Math.floor(rawPrefs.countCheckInterval)
         : 0,
+    bankrollPlan,
   };
 
   const strategyStats: UserProfile['strategyStats'] = {};

@@ -1,5 +1,6 @@
 import { DEFAULT_RULES } from '../engine/rules';
 import type {
+  BankrollPlanPreferences,
   CountingDrillRecord,
   MistakeSnapshot,
   RulesConfig,
@@ -11,6 +12,17 @@ export const MAX_RECENT_MISTAKES = 50;
 export const MAX_RECENT_COUNTING_RUNS = 50;
 export const DEFAULT_BANKROLL = 1000;
 
+export const DEFAULT_BANKROLL_PLAN: BankrollPlanPreferences = {
+  mode: 'recreational',
+  unitSize: 25,
+  tableMax: 500,
+  spreadPreset: '1_8',
+  kellyFraction: 0.5,
+  stopLossUnits: 20,
+  winGoalUnits: 25,
+  showBetAdvisorOnTable: true,
+};
+
 export function createDefaultProfile(): UserProfile {
   return {
     schemaVersion: 1,
@@ -20,6 +32,7 @@ export function createDefaultProfile(): UserProfile {
       coachMode: true,
       showCountHud: false,
       countCheckInterval: 0,
+      bankrollPlan: { ...DEFAULT_BANKROLL_PLAN },
     },
     strategyStats: {},
     recentMistakes: [],

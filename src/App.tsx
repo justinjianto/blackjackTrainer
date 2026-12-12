@@ -1,4 +1,5 @@
 import { AppProvider, useApp } from './state/AppContext';
+import { BankrollView } from './ui/bankroll/BankrollView';
 import { CountingView } from './ui/counting/CountingView';
 import { AppShell } from './ui/layout/AppShell';
 import { StatsRulesView } from './ui/stats/StatsRulesView';
@@ -12,6 +13,7 @@ function MainContent() {
       {activeTab === 'table' && <TableView />}
       {activeTab === 'strategy' && <StrategyView />}
       {activeTab === 'counting' && <CountingView />}
+      {activeTab === 'bankroll' && <BankrollView />}
       {activeTab === 'stats' && <StatsRulesView />}
     </AppShell>
   );

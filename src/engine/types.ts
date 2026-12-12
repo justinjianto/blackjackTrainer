@@ -89,9 +89,11 @@ export interface StrategyAdvice {
   chartCode: ChartCode;
   resolvedAction: PlayerAction;
   category: 'hard' | 'soft' | 'pair';
+  handKey: number | UpcardKey;
   matchupKey: string;
   handLabel: string;
   explanation: string;
+  memoryRule: string;
   fallbackNote?: string;
 }
 
@@ -141,10 +143,32 @@ export interface CountingDrillRecord {
   errorDelta?: number;
 }
 
+export type BettingStrategyId =
+  | 'flat'
+  | 'hilo_spread'
+  | 'kelly_hilo'
+  | 'martingale'
+  | 'progression_1326';
+
+export type SpreadPresetId = '1_6' | '1_8' | '1_12';
+export type KellyFraction = 1 | 0.5 | 0.25;
+
+export interface BankrollPlanPreferences {
+  mode: 'recreational' | 'counting';
+  unitSize: number;
+  tableMax: number;
+  spreadPreset: SpreadPresetId;
+  kellyFraction: KellyFraction;
+  stopLossUnits: number;
+  winGoalUnits: number;
+  showBetAdvisorOnTable: boolean;
+}
+
 export interface UserPreferences {
   coachMode: boolean;
   showCountHud: boolean;
   countCheckInterval: number; // 0 = off, 5, or 10 rounds
+  bankrollPlan: BankrollPlanPreferences;
 }
 
 export interface UserProfile {

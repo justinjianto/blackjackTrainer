@@ -9,6 +9,8 @@ import {
   formatActionName,
   formatChartCodeDetail,
   getExplanation,
+  getMemoryRule,
+  getMistakeFeedback,
   resolveChartCode,
 } from '../../engine/strategy';
 import type { ChartCode, DrillCategory, PlayerAction, UpcardKey } from '../../engine/types';
@@ -42,7 +44,6 @@ interface SelectedCell {
   rowLabel: string;
   handKey: number | UpcardKey;
   upcard: UpcardKey;
-  code: ChartCode;
 }
 
 export function StrategyView() {
@@ -78,6 +79,7 @@ export function StrategyView() {
   useEffect(() => {
     setDrillHand(generateStrategyDrillHand(strategyDrillFilter, profile.rules, profile.strategyStats));
     setAnswered(null);
+    setSelectedCell(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [strategyDrillFilter, rulesKey]);
 
@@ -139,10 +141,16 @@ export function StrategyView() {
 
   const selectedCellDetail = useMemo(() => {
     if (!selectedCell) return null;
+    const liveCode: ChartCode =
+      selectedCell.category === 'hard'
+        ? charts.hard[selectedCell.handKey as number][selectedCell.upcard]
+        : selectedCell.category === 'soft'
+          ? charts.soft[selectedCell.handKey as number][selectedCell.upcard]
+          : charts.pairs[selectedCell.handKey as UpcardKey][selectedCell.upcard];
     const legal: PlayerAction[] = profile.rules.lateSurrender
       ? ['HIT', 'STAND', 'DOUBLE', 'SPLIT', 'SURRENDER']
       : ['HIT', 'STAND', 'DOUBLE', 'SPLIT'];
-    const resolved = resolveChartCode(selectedCell.code, legal, profile.rules);
+    const resolved = resolveChartCode(liveCode, legal, profile.rules);
     const explanation = getExplanation(
       selectedCell.category,
       selectedCell.handKey,
@@ -150,11 +158,35 @@ export function StrategyView() {
       resolved.action,
       profile.rules
     );
+    const memoryRule = getMemoryRule(selectedCell.category, selectedCell.handKey, profile.rules);
     return {
-      detail: formatChartCodeDetail(selectedCell.code),
+      detail: formatChartCodeDetail(liveCode),
       explanation,
+      memoryRule,
     };
-  }, [selectedCell, profile.rules]);
+  }, [selectedCell, charts, profile.rules]);
+
+  const hardChartRows = useMemo(() => {
+    const split17 = UPCARD_KEYS.some((up) => charts.hard[17][up] !== charts.hard[18][up]);
+    const split8 = UPCARD_KEYS.some((up) => charts.hard[8][up] !== charts.hard[7][up]);
+    const rows: { key: number; label: string; cells: Record<UpcardKey, ChartCode> }[] = [];
+    if (split17) {
+      rows.push({ key: 18, label: '18+', cells: charts.hard[18] });
+      rows.push({ key: 17, label: '17', cells: charts.hard[17] });
+    } else {
+      rows.push({ key: 17, label: '17+', cells: charts.hard[17] });
+    }
+    for (const t of [16, 15, 14, 13, 12, 11, 10, 9]) {
+      rows.push({ key: t, label: String(t), cells: charts.hard[t] });
+    }
+    if (split8) {
+      rows.push({ key: 8, label: '8', cells: charts.hard[8] });
+      rows.push({ key: 7, label: '5–7', cells: charts.hard[7] });
+    } else {
+      rows.push({ key: 8, label: '5–8', cells: charts.hard[8] });
+    }
+    return rows;
+  }, [charts]);
 
   return (
     <div className="flex flex-col gap-4 max-w-4xl mx-auto w-full">
@@ -247,13 +279,13 @@ export function StrategyView() {
             {/* Instant Feedback Panel */}
             {answered && (
               <div
-                className={`w-full max-w-lg rounded-xl p-4 border ${
+                className={`w-full max-w-lg rounded-xl p-4 border space-y-2.5 ${
                   answered.correct
                     ? 'bg-emerald-950/90 border-emerald-400/60'
                     : 'bg-rose-950/90 border-rose-400/60'
                 }`}
               >
-                <div className="flex items-center gap-2 font-bold text-base mb-1.5">
+                <div className="flex items-center gap-2 font-bold text-base">
                   {answered.correct ? (
                     <>
                       <CheckCircle2 className="w-5 h-5 text-emerald-400" />
@@ -272,6 +304,25 @@ export function StrategyView() {
                   )}
                 </div>
                 <p className="text-sm text-slate-100 leading-relaxed">{drillHand.advice.explanation}</p>
+                {!answered.correct && (
+                  <p className="text-sm text-rose-100/95 bg-rose-900/40 border border-rose-500/30 rounded-lg px-3 py-2 leading-relaxed">
+                    <span className="font-bold text-rose-300">Why {formatActionName(answered.chosen)} loses: </span>
+                    {getMistakeFeedback(
+                      drillHand.advice.category,
+                      drillHand.advice.handKey,
+                      getUpcardKey(drillHand.dealerUpcard.rank),
+                      answered.chosen,
+                      drillHand.advice.resolvedAction,
+                      profile.rules
+                    )}
+                  </p>
+                )}
+                <p className="text-xs sm:text-sm text-amber-100 bg-amber-950/45 border border-amber-500/35 rounded-lg px-3 py-2 leading-relaxed">
+                  <span className="font-bold text-amber-300 uppercase tracking-wider text-[11px] mr-1">
+                    Rule to Remember:
+                  </span>
+                  {drillHand.advice.memoryRule}
+                </p>
               </div>
             )}
           </div>
@@ -355,8 +406,8 @@ export function StrategyView() {
 
           {/* Selected Cell Explanation Banner */}
           {selectedCell && selectedCellDetail && (
-            <div className="bg-emerald-950/90 border border-amber-400/60 rounded-xl p-4 shadow-lg">
-              <div className="flex items-center justify-between gap-2 mb-1">
+            <div className="bg-emerald-950/90 border border-amber-400/60 rounded-xl p-4 shadow-lg space-y-2">
+              <div className="flex items-center justify-between gap-2">
                 <div className="text-sm font-bold text-amber-300">
                   {selectedCell.rowLabel} vs. Dealer {selectedCell.upcard} → {selectedCellDetail.detail}
                 </div>
@@ -368,6 +419,12 @@ export function StrategyView() {
                 </button>
               </div>
               <p className="text-sm text-emerald-100 leading-relaxed">{selectedCellDetail.explanation}</p>
+              <p className="text-xs text-amber-100/95 bg-amber-950/40 border border-amber-500/30 rounded-lg px-2.5 py-1.5">
+                <span className="font-bold text-amber-300 uppercase tracking-wider text-[10px] mr-1.5">
+                  Rule to Remember:
+                </span>
+                {selectedCellDetail.memoryRule}
+              </p>
             </div>
           )}
 
@@ -377,11 +434,7 @@ export function StrategyView() {
               {
                 title: 'Hard Totals',
                 category: 'hard' as const,
-                rows: [17, 16, 15, 14, 13, 12, 11, 10, 9, 8].map((t) => ({
-                  key: t,
-                  label: t === 17 ? '17+' : t === 8 ? '5–8' : String(t),
-                  cells: charts.hard[t],
-                })),
+                rows: hardChartRows,
               },
               {
                 title: 'Soft Totals (Ace = 11)',
@@ -445,7 +498,6 @@ export function StrategyView() {
                                         : `Pair ${r.label}`,
                                   handKey: r.key,
                                   upcard: up,
-                                  code,
                                 })
                               }
                               className={`w-full py-1.5 rounded font-bold transition cursor-pointer ${

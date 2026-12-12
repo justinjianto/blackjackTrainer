@@ -10,12 +10,14 @@ import {
   ShieldAlert,
   Sparkles,
 } from 'lucide-react';
+import { getRecommendedBet } from '../../engine/bankroll';
 import { evaluateHand, formatHandTotal } from '../../engine/hand';
 import { formatRulesBadge } from '../../engine/rules';
 import { getShoeMetrics, getUpcardKey } from '../../engine/shoe';
 import {
   formatActionName,
   getInsuranceAdvice,
+  getMistakeFeedback,
   getOptimalPlay,
 } from '../../engine/strategy';
 import { getLegalActions, MIN_BET } from '../../engine/table';
@@ -30,6 +32,8 @@ interface CoachInterruption {
   handLabel: string;
   dealerUpcard: string;
   explanation: string;
+  mistakeFeedback: string;
+  memoryRule: string;
   fallbackNote?: string;
 }
 
@@ -63,7 +67,7 @@ export function TableView() {
   } | null>(null);
   const [lastFeedback, setLastFeedback] = useState<{ ok: boolean; text: string } | null>(null);
 
-  const { coachMode, showCountHud, countCheckInterval } = profile.preferences;
+  const { coachMode, showCountHud, countCheckInterval, bankrollPlan } = profile.preferences;
 
   const legalActions = useMemo(() => getLegalActions(tableState), [tableState]);
 
@@ -73,6 +77,36 @@ export function TableView() {
   const shoeMetrics = useMemo(
     () => getShoeMetrics(tableState.shoe, hiddenCount, tableState.rules.trueCountMethod),
     [tableState.shoe, hiddenCount, tableState.rules.trueCountMethod]
+  );
+
+  const recommendedBet = useMemo(
+    () =>
+      getRecommendedBet({
+        bankroll: tableState.bankroll,
+        trueCount: shoeMetrics.trueCount,
+        rules: tableState.rules,
+        unitSize: bankrollPlan.unitSize,
+        tableMax: bankrollPlan.tableMax,
+        spreadPreset: bankrollPlan.spreadPreset,
+        kellyFraction: bankrollPlan.kellyFraction,
+        mode: bankrollPlan.mode === 'counting' ? 'hilo_spread' : 'flat',
+      }),
+    [tableState.bankroll, tableState.rules, shoeMetrics.trueCount, bankrollPlan]
+  );
+
+  const recommendedKellyBet = useMemo(
+    () =>
+      getRecommendedBet({
+        bankroll: tableState.bankroll,
+        trueCount: shoeMetrics.trueCount,
+        rules: tableState.rules,
+        unitSize: bankrollPlan.unitSize,
+        tableMax: bankrollPlan.tableMax,
+        spreadPreset: bankrollPlan.spreadPreset,
+        kellyFraction: bankrollPlan.kellyFraction,
+        mode: 'kelly_hilo',
+      }),
+    [tableState.bankroll, tableState.rules, shoeMetrics.trueCount, bankrollPlan]
   );
 
   // Trigger periodic mid-shoe count check-in on settlement if configured
@@ -139,6 +173,15 @@ export function TableView() {
           handLabel: advice.handLabel,
           dealerUpcard: upKey,
           explanation: advice.explanation,
+          mistakeFeedback: getMistakeFeedback(
+            advice.category,
+            advice.handKey,
+            upKey,
+            action,
+            advice.resolvedAction,
+            tableState.rules
+          ),
+          memoryRule: advice.memoryRule,
           fallbackNote: advice.fallbackNote,
         });
         return;
@@ -186,6 +229,8 @@ export function TableView() {
           handLabel: 'Insurance Offer',
           dealerUpcard: 'A',
           explanation: insAdvice.explanation,
+          mistakeFeedback: insAdvice.mistakeFeedback,
+          memoryRule: insAdvice.memoryRule,
         });
         return;
       }
@@ -206,10 +251,18 @@ export function TableView() {
     }
   };
 
-  const handleNextAndDeal = useCallback(() => {
+  const handleChangeBet = useCallback(() => {
     setLastFeedback(null);
     dispatchTable({ type: 'NEW_ROUND' });
   }, [dispatchTable]);
+
+  const handleRebetAndDeal = useCallback(() => {
+    setLastFeedback(null);
+    dispatchTable({ type: 'NEW_ROUND' });
+    if (tableState.bankroll >= MIN_BET) {
+      dispatchTable({ type: 'DEAL' });
+    }
+  }, [dispatchTable, tableState.bankroll]);
 
   // Desktop keyboard shortcuts
   useEffect(() => {
@@ -230,7 +283,7 @@ export function TableView() {
         dispatchTable({ type: 'DEAL' });
       } else if (tableState.phase === 'SETTLEMENT' && (key === ' ' || key === 'enter')) {
         e.preventDefault();
-        handleNextAndDeal();
+        handleRebetAndDeal();
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -241,7 +294,7 @@ export function TableView() {
     tableState.phase,
     handlePlayerDecision,
     dispatchTable,
-    handleNextAndDeal,
+    handleRebetAndDeal,
   ]);
 
   const submitCountQuiz = () => {
@@ -518,6 +571,39 @@ export function TableView() {
       <div className="bg-slate-900/90 border border-emerald-900/70 rounded-2xl p-3 sm:p-4">
         {tableState.phase === 'BETTING' && (
           <div className="flex flex-col gap-3">
+            {bankrollPlan.showBetAdvisorOnTable && recommendedBet.bet >= MIN_BET && (
+              <div className="flex flex-wrap items-center justify-between gap-2 bg-emerald-950/60 border border-emerald-700/40 rounded-xl px-3 py-2 text-xs">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-emerald-300 font-bold uppercase tracking-wider text-[10px]">
+                    {bankrollPlan.mode === 'counting' ? 'Hi-Lo Bet Advisor' : 'Bankroll Advisor'}
+                  </span>
+                  <span className="text-slate-200">{recommendedBet.reason}</span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    onClick={() => dispatchTable({ type: 'SET_BET', amount: recommendedBet.bet })}
+                    className="px-2.5 py-1 rounded-lg bg-amber-400/20 hover:bg-amber-400/30 text-amber-300 border border-amber-400/40 font-mono font-bold cursor-pointer"
+                  >
+                    Use {formatMoney(recommendedBet.bet)}
+                  </button>
+                  {bankrollPlan.mode === 'counting' && recommendedKellyBet.bet !== recommendedBet.bet && (
+                    <button
+                      onClick={() => dispatchTable({ type: 'SET_BET', amount: recommendedKellyBet.bet })}
+                      className="px-2.5 py-1 rounded-lg bg-sky-400/20 hover:bg-sky-400/30 text-sky-300 border border-sky-400/40 font-mono font-bold cursor-pointer"
+                      title={recommendedKellyBet.reason}
+                    >
+                      Kelly {formatMoney(recommendedKellyBet.bet)}
+                    </button>
+                  )}
+                  <button
+                    onClick={() => setActiveTab('bankroll')}
+                    className="text-[11px] text-slate-400 hover:text-white underline cursor-pointer ml-1"
+                  >
+                    Plan
+                  </button>
+                </div>
+              </div>
+            )}
             <div className="flex items-center justify-center gap-2.5 sm:gap-3 flex-wrap">
               {CHIPS.map((chip) => (
                 <button
@@ -625,22 +711,26 @@ export function TableView() {
         {tableState.phase === 'SETTLEMENT' && (
           <div className="grid grid-cols-3 gap-2.5">
             <button
-              onClick={handleNextAndDeal}
+              onClick={handleChangeBet}
               className="py-3.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-sm cursor-pointer inline-flex items-center justify-center gap-1.5"
             >
               <RotateCcw className="w-4 h-4" />
               Change Bet
             </button>
             <button
-              onClick={() => {
-                setLastFeedback(null);
-                dispatchTable({ type: 'NEW_ROUND' });
-                dispatchTable({ type: 'DEAL' });
-              }}
+              onClick={handleRebetAndDeal}
               disabled={tableState.bankroll < MIN_BET}
               className="col-span-2 py-3.5 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:opacity-40 text-slate-950 font-extrabold text-base shadow-lg cursor-pointer"
             >
-              Rebet & Deal ({formatMoney(Math.min(tableState.lastBet, tableState.bankroll))})
+              Rebet & Deal (
+              {formatMoney(
+                tableState.bankroll >= tableState.lastBet
+                  ? tableState.lastBet
+                  : tableState.bankroll >= MIN_BET
+                    ? Math.floor(tableState.bankroll / 5) * 5 || MIN_BET
+                    : 0
+              )}
+              )
               <span className="hidden sm:inline text-xs opacity-70 ml-1.5">[Space]</span>
             </button>
           </div>
@@ -662,14 +752,30 @@ export function TableView() {
               The optimal Basic Strategy play is{' '}
               <span className="text-emerald-400 font-extrabold">{coachModal.optimalAction}</span>.
             </p>
-            <div className="bg-emerald-950/60 border border-emerald-700/50 rounded-xl p-3 text-sm text-emerald-100 leading-relaxed mb-4">
-              <div className="text-[11px] uppercase tracking-wider text-emerald-400 font-bold mb-1">
-                Why?
+            <div className="space-y-2.5 mb-4">
+              <div className="bg-emerald-950/60 border border-emerald-700/50 rounded-xl p-3 text-sm text-emerald-100 leading-relaxed">
+                <div className="text-[11px] uppercase tracking-wider text-emerald-400 font-bold mb-1">
+                  Why {coachModal.optimalAction} Works
+                </div>
+                {coachModal.explanation}
+                {coachModal.fallbackNote && (
+                  <div className="mt-1.5 text-xs text-amber-200/90">{coachModal.fallbackNote}</div>
+                )}
               </div>
-              {coachModal.explanation}
-              {coachModal.fallbackNote && (
-                <div className="mt-1.5 text-xs text-amber-200/90">{coachModal.fallbackNote}</div>
-              )}
+
+              <div className="bg-rose-950/45 border border-rose-700/40 rounded-xl p-3 text-sm text-rose-100 leading-relaxed">
+                <div className="text-[11px] uppercase tracking-wider text-rose-300 font-bold mb-1">
+                  Why {formatActionName(coachModal.chosenAction)} Loses Here
+                </div>
+                {coachModal.mistakeFeedback}
+              </div>
+
+              <div className="bg-amber-950/40 border border-amber-500/40 rounded-xl p-3 text-xs sm:text-sm text-amber-100 leading-relaxed">
+                <span className="uppercase tracking-wider text-amber-300 font-bold text-[11px] mr-1.5">
+                  Rule to Remember:
+                </span>
+                {coachModal.memoryRule}
+              </div>
             </div>
             <div className="grid grid-cols-2 gap-2.5">
               <button
