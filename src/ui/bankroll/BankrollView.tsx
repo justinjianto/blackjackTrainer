@@ -2,8 +2,15 @@ import { useMemo, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
+  ArrowRight,
+  BookOpen,
   CheckCircle2,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ChevronUp,
   Coins,
+  HelpCircle,
   Play,
   RefreshCw,
   ShieldCheck,
@@ -26,7 +33,7 @@ import type {
 } from '../../engine/types';
 import { useApp } from '../../state/AppContext';
 
-type BankrollSubTab = 'planner' | 'simulator';
+type BankrollSubTab = 'guide' | 'planner' | 'simulator';
 
 const ALL_STRATEGY_IDS: BettingStrategyId[] = [
   'flat',
@@ -57,6 +64,9 @@ export function BankrollView() {
   const planPrefs = profile.preferences.bankrollPlan;
 
   const [subTab, setSubTab] = useState<BankrollSubTab>('planner');
+  const [guideStep, setGuideStep] = useState(0);
+  const [showCountingGlossary, setShowCountingGlossary] = useState(false);
+  const [showSimGlossary, setShowSimGlossary] = useState(false);
   const [plannerBankroll, setPlannerBankroll] = useState<number>(() =>
     planPrefs.mode === 'counting' ? Math.max(5000, Math.round(tableState.bankroll)) : Math.max(1000, Math.round(tableState.bankroll))
   );
@@ -116,7 +126,8 @@ export function BankrollView() {
     });
   };
 
-  const handleRunSim = (nextSeed = simSeed) => {
+  const handleRunSim = (nextSeed = simSeed, overrideStrategies?: BettingStrategyId[]) => {
+    const strats = overrideStrategies ?? selectedStrategies;
     const report = runBankrollSimulation({
       rules: profile.rules,
       startingBankroll: Math.max(50, plannerBankroll),
@@ -126,7 +137,7 @@ export function BankrollView() {
       kellyFraction: planPrefs.kellyFraction,
       handsPerSession: simHands,
       numSessions: simSessions,
-      strategies: selectedStrategies,
+      strategies: strats,
       enforceStopLoss: enforceGuards,
       stopLossUnits: planPrefs.stopLossUnits,
       enforceWinGoal: enforceGuards,
@@ -137,9 +148,12 @@ export function BankrollView() {
   };
 
   // Auto-run an initial simulation the first time the user opens the Simulator sub-tab
-  const openSimulator = () => {
+  const openSimulator = (presetStrategies?: BettingStrategyId[]) => {
     setSubTab('simulator');
-    if (!simReport) {
+    if (presetStrategies) {
+      setSelectedStrategies(presetStrategies);
+      handleRunSim(simSeed, presetStrategies);
+    } else if (!simReport) {
       handleRunSim(simSeed);
     }
   };
@@ -188,28 +202,39 @@ export function BankrollView() {
     <div className="flex flex-col gap-4 max-w-4xl mx-auto w-full">
       {/* Sub-tab header */}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="inline-flex bg-slate-900/90 border border-emerald-900/70 rounded-xl p-1">
+        <div className="inline-flex flex-wrap bg-slate-900/90 border border-emerald-900/70 rounded-xl p-1">
           <button
             onClick={() => setSubTab('planner')}
-            className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-bold transition cursor-pointer ${
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs sm:text-sm font-bold transition cursor-pointer ${
               subTab === 'planner'
                 ? 'bg-emerald-600 text-white shadow'
                 : 'text-slate-400 hover:text-slate-200'
             }`}
           >
             <Wallet className="w-4 h-4" />
-            Bankroll Planner
+            Planner
           </button>
           <button
-            onClick={openSimulator}
-            className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-bold transition cursor-pointer ${
+            onClick={() => openSimulator()}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs sm:text-sm font-bold transition cursor-pointer ${
               subTab === 'simulator'
                 ? 'bg-emerald-600 text-white shadow'
                 : 'text-slate-400 hover:text-slate-200'
             }`}
           >
             <Activity className="w-4 h-4" />
-            Strategy Simulator
+            Simulator
+          </button>
+          <button
+            onClick={() => setSubTab('guide')}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs sm:text-sm font-bold transition cursor-pointer ${
+              subTab === 'guide'
+                ? 'bg-amber-400 text-slate-950 shadow'
+                : 'text-amber-300/90 hover:text-amber-200'
+            }`}
+          >
+            <BookOpen className="w-4 h-4" />
+            Quick Guide
           </button>
         </div>
 
@@ -218,7 +243,270 @@ export function BankrollView() {
         </span>
       </div>
 
+      {/* First-time friendly prompt banner when on Planner/Simulator */}
+      {subTab !== 'guide' && (
+        <div className="flex flex-wrap items-center justify-between gap-2 bg-amber-950/35 border border-amber-500/35 rounded-xl px-3.5 py-2.5 text-xs">
+          <div className="flex items-center gap-2 text-amber-100">
+            <HelpCircle className="w-4 h-4 text-amber-300 shrink-0" />
+            <span>
+              <strong>New to bankroll strategy?</strong> Learn what units, variance (SD), Risk of Ruin, and Kelly sizing mean in 2 minutes.
+            </span>
+          </div>
+          <button
+            onClick={() => {
+              setGuideStep(0);
+              setSubTab('guide');
+            }}
+            className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold text-xs cursor-pointer shrink-0"
+          >
+            Open Quick Guide
+            <ArrowRight className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* SUB-TAB 0: INTERACTIVE BEGINNER GUIDE & TUTORIAL */}
+      {subTab === 'guide' && (
+        <section className="bg-slate-900/90 border border-amber-500/40 rounded-2xl p-4 sm:p-6 flex flex-col gap-5 shadow-xl">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-base sm:text-lg font-extrabold text-amber-300 flex items-center gap-2">
+                <BookOpen className="w-5 h-5" />
+                Blackjack Bankroll Crash Course
+              </h2>
+              <p className="text-xs text-slate-400 mt-0.5">
+                Live examples below use your current setup: <strong className="text-slate-200">{formatMoney(plannerBankroll)}</strong> bankroll at <strong className="text-slate-200">{formatMoney(planPrefs.unitSize)}/hand</strong>.
+              </p>
+            </div>
+            <span className="text-xs font-mono text-amber-300/90 bg-amber-500/15 border border-amber-400/30 px-2.5 py-1 rounded-full">
+              Step {guideStep + 1} of 4
+            </span>
+          </div>
+
+          {/* Step selector pills */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            {[
+              '1. Units & Sizing',
+              '2. Luck vs. Math (SD)',
+              '3. Why Systems Fail',
+              '4. Counting & Kelly',
+            ].map((label, idx) => (
+              <button
+                key={label}
+                onClick={() => setGuideStep(idx)}
+                className={`px-3 py-2 rounded-xl text-xs font-bold text-left transition cursor-pointer border ${
+                  guideStep === idx
+                    ? 'bg-emerald-950/90 text-amber-300 border-amber-400/70 shadow'
+                    : 'bg-slate-950/60 text-slate-400 border-slate-800 hover:border-slate-600 hover:text-slate-200'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          {/* Step 1: Units & Sizing */}
+          {guideStep === 0 && (
+            <div className="space-y-3 text-sm text-slate-200 leading-relaxed">
+              <h3 className="text-base font-bold text-white">
+                Step 1: Think in &ldquo;Units,&rdquo; Not Dollars
+              </h3>
+              <p>
+                A <strong className="text-amber-300">unit (1u)</strong> is your standard starting bet—usually the casino&apos;s table minimum (right now yours is{' '}
+                <strong className="font-mono text-emerald-300">{formatMoney(planPrefs.unitSize)}</strong>). Your{' '}
+                <strong className="font-mono text-amber-300">{formatMoney(plannerBankroll)}</strong> bankroll gives you{' '}
+                <strong className="font-mono text-white">{recPlan.totalUnits} units</strong>.
+              </p>
+              <p>
+                Even with perfect Basic Strategy, blackjack is streaky—losing 8 to 12 hands in a row happens routinely. If you sit at a $25 table with only $200 (8 units), a totally normal 15-minute cold streak wipes you out before luck can bounce back.
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1 text-xs">
+                <div className="bg-emerald-950/50 border border-emerald-700/50 rounded-xl p-3">
+                  <div className="font-bold text-emerald-300 mb-1">Single Vegas Session Rule</div>
+                  <p className="text-slate-200">
+                    Bring at least <strong>30–40 units</strong>. For your {formatMoney(plannerBankroll)} bankroll, that means a{' '}
+                    <strong className="font-mono text-amber-300">{formatMoney(recPlan.recommendedSessionUnit)}</strong> table or lower.
+                  </p>
+                </div>
+                <div className="bg-sky-950/40 border border-sky-700/50 rounded-xl p-3">
+                  <div className="font-bold text-sky-300 mb-1">Multi-Day Trip Rule</div>
+                  <p className="text-slate-200">
+                    Aim for <strong>100+ units</strong> total across a weekend trip (about{' '}
+                    <strong className="font-mono text-amber-300">{formatMoney(recPlan.recommendedTripUnit)}/hand</strong> for your bankroll) and set a per-session stop-loss.
+                  </p>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Step 2: Variance vs House Edge */}
+          {guideStep === 1 && (
+            <div className="space-y-3 text-sm text-slate-200 leading-relaxed">
+              <h3 className="text-base font-bold text-white">
+                Step 2: Why Short-Term Luck Swamps the House Edge (What &ldquo;SD&rdquo; Means)
+              </h3>
+              <p>
+                On a good 3:2 table ({recPlan.houseEdgePct.toFixed(2)}% house edge), the casino&apos;s mathematical edge is tiny—only about{' '}
+                <strong className="font-mono text-amber-300">{formatMoney(recPlan.expectedHourlyLoss)}/hour</strong> at{' '}
+                {formatMoney(planPrefs.unitSize)}/hand.
+              </p>
+              <p>
+                So why do people win or lose hundreds in one night? Because of <strong className="text-sky-300">Standard Deviation (SD)</strong>—a measure of normal random luck swings. Over a {sessionHours}-hour session ({recPlan.handsPerSession} hands), normal luck swings your stack by{' '}
+                <strong className="font-mono text-sky-300">±{formatMoney(recPlan.sessionOneSd)}</strong>:
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs font-mono">
+                <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-3">
+                  <div className="font-sans font-bold text-white mb-1">±1 SD (~2 out of 3 sessions)</div>
+                  <div className="text-slate-300">
+                    Expect to finish anywhere from{' '}
+                    <span className="text-rose-300 font-bold">{formatSignedMoney(recPlan.sessionRange68[0])}</span> to{' '}
+                    <span className="text-emerald-300 font-bold">{formatSignedMoney(recPlan.sessionRange68[1])}</span>.
+                  </div>
+                </div>
+                <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-3">
+                  <div className="font-sans font-bold text-white mb-1">±2 SD (~19 out of 20 sessions)</div>
+                  <div className="text-slate-300">
+                    Wilder hot/cold runs range from{' '}
+                    <span className="text-rose-400 font-bold">{formatSignedMoney(recPlan.sessionRange95[0])}</span> to{' '}
+                    <span className="text-emerald-400 font-bold">{formatSignedMoney(recPlan.sessionRange95[1])}</span>.
+                  </div>
+                </div>
+              </div>
+              <p className="text-xs text-slate-400">
+                Takeaway: A stop-loss doesn&apos;t change the odds—it simply stops a rare -2 SD nightmare night from ruining your whole trip.
+              </p>
+            </div>
+          )}
+
+          {/* Step 3: Why Betting Systems Fail */}
+          {guideStep === 2 && (
+            <div className="space-y-3 text-sm text-slate-200 leading-relaxed">
+              <h3 className="text-base font-bold text-white">
+                Step 3: Why &ldquo;Double After Every Loss&rdquo; (Martingale) Is a Trap
+              </h3>
+              <p>
+                Martingale tells you to double your bet after every loss so one win recovers everything plus 1 unit. It <em>feels</em> invincible because you win lots of small sessions—until a single 6- or 7-hand losing streak hits:
+              </p>
+              <div className="bg-rose-950/45 border border-rose-500/40 rounded-xl p-3 font-mono text-xs text-rose-100 overflow-x-auto">
+                Loss 1: {formatMoney(planPrefs.unitSize)} → Loss 2: {formatMoney(planPrefs.unitSize * 2)} → Loss 3:{' '}
+                {formatMoney(planPrefs.unitSize * 4)} → Loss 4: {formatMoney(planPrefs.unitSize * 8)} → Loss 5:{' '}
+                {formatMoney(planPrefs.unitSize * 16)} → Loss 6:{' '}
+                <strong className="text-rose-300">{formatMoney(planPrefs.unitSize * 32)}</strong> (just to win {formatMoney(planPrefs.unitSize)}!)
+              </div>
+              <p>
+                Either you slam into the casino&apos;s <strong className="text-white">{formatMoney(planPrefs.tableMax)} table max</strong> or wipe out your entire bankroll. Positive progressions like <strong>1-3-2-6</strong> are safer than Martingale, but <strong>no betting pattern changes the house edge</strong> without knowing what cards remain in the shoe.
+              </p>
+              <button
+                onClick={() => openSimulator(['flat', 'martingale', 'progression_1326'])}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 text-rose-200 border border-rose-400/50 font-bold text-xs cursor-pointer"
+              >
+                <Activity className="w-4 h-4" />
+                See Flat vs. Martingale vs. 1-3-2-6 in the Simulator
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+
+          {/* Step 4: Card Counting, Spread, Kelly, RoR, N0 */}
+          {guideStep === 3 && (
+            <div className="space-y-3 text-sm text-slate-200 leading-relaxed">
+              <h3 className="text-base font-bold text-white">
+                Step 4: How Card Counters Flip the Edge (Plain-English Glossary)
+              </h3>
+              <p>
+                The <em>only</em> way betting size changes your long-term odds is by betting small when the shoe favors the house and betting big when the remaining deck is rich in 10s and Aces (positive Hi-Lo True Count):
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-3">
+                  <div className="font-bold text-amber-300 mb-1">Bet Spread (e.g., 1–8 or 1–12)</div>
+                  <p className="text-slate-300">
+                    The ratio from your smallest bet (1u at TC ≤ 0) to your biggest bet (8u–12u at TC +5+). Wider spreads earn more EV, but require a larger bankroll to handle swings.
+                  </p>
+                </div>
+                <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-3">
+                  <div className="font-bold text-sky-300 mb-1">Kelly Criterion (Half / Quarter Kelly)</div>
+                  <p className="text-slate-300">
+                    A math formula that sizes bets as a % of your <em>current</em> bankroll based on your edge. Automatically bets smaller during downswings so you don&apos;t go broke. Most pros use <strong>Half-Kelly</strong> or <strong>Quarter-Kelly</strong>.
+                  </p>
+                </div>
+                <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-3">
+                  <div className="font-bold text-emerald-300 mb-1">Risk of Ruin (RoR)</div>
+                  <p className="text-slate-300">
+                    Your % chance of losing your entire bankroll to bad variance before your edge wins out. Advantage players usually size their base unit to keep RoR <strong>under 5%</strong>.
+                  </p>
+                </div>
+                <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-3">
+                  <div className="font-bold text-purple-300 mb-1">N0 (&ldquo;N-Zero&rdquo;)</div>
+                  <p className="text-slate-300">
+                    How many hands it takes for your expected profit to equal 1 standard deviation of luck—basically, how long it takes for skill to reliably beat short-term noise.
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap gap-2 pt-2">
+                <button
+                  onClick={() => {
+                    updatePlan({ mode: 'recreational' });
+                    setSubTab('planner');
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs cursor-pointer"
+                >
+                  Plan a Recreational Vegas Trip
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  onClick={() => {
+                    updatePlan({ mode: 'counting' });
+                    setSubTab('planner');
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold text-xs cursor-pointer"
+                >
+                  Plan a Hi-Lo Counting Spread
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  onClick={() => openSimulator(['flat', 'hilo_spread', 'kelly_hilo', 'martingale'])}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-100 font-bold text-xs cursor-pointer"
+                >
+                  Compare All in Simulator
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Prev / Next Footer */}
+          <div className="flex items-center justify-between pt-3 border-t border-slate-800">
+            <button
+              onClick={() => setGuideStep((s) => Math.max(0, s - 1))}
+              disabled={guideStep === 0}
+              className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-35 text-slate-200 text-xs font-bold cursor-pointer"
+            >
+              <ChevronLeft className="w-4 h-4" />
+              Back
+            </button>
+            {guideStep < 3 ? (
+              <button
+                onClick={() => setGuideStep((s) => Math.min(3, s + 1))}
+                className="inline-flex items-center gap-1 px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold cursor-pointer"
+              >
+                Next Step
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            ) : (
+              <button
+                onClick={() => setSubTab('planner')}
+                className="inline-flex items-center gap-1 px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold cursor-pointer"
+              >
+                Got It — Go to Planner
+                <ArrowRight className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+        </section>
+      )}
+
       {/* Shared Bankroll & Table Limits Card */}
+      {subTab !== 'guide' && (
       <section className="bg-slate-900/85 border border-emerald-900/70 rounded-2xl p-4 flex flex-col gap-3.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
@@ -241,6 +529,7 @@ export function BankrollView() {
               <span>Bankroll ($)</span>
               <span className="font-mono text-amber-300 font-bold">{formatMoney(plannerBankroll)}</span>
             </label>
+            <span className="text-[11px] text-slate-400 -mt-1">Total money set aside for blackjack</span>
             <input
               type="number"
               min={50}
@@ -273,6 +562,7 @@ export function BankrollView() {
               <span>Base Unit / Table Min</span>
               <span className="font-mono text-emerald-300 font-bold">{formatMoney(planPrefs.unitSize)}</span>
             </label>
+            <span className="text-[11px] text-slate-400 -mt-1">Your normal 1-unit bet (table minimum)</span>
             <input
               type="number"
               min={5}
@@ -305,6 +595,7 @@ export function BankrollView() {
               <span>Table Max Bet</span>
               <span className="font-mono text-sky-300 font-bold">{formatMoney(planPrefs.tableMax)}</span>
             </label>
+            <span className="text-[11px] text-slate-400 -mt-1">Caps spread ramps &amp; Martingale doubling</span>
             <input
               type="number"
               min={25}
@@ -332,32 +623,39 @@ export function BankrollView() {
           </div>
         </div>
       </section>
+      )}
 
       {/* SUB-TAB 1: PLANNER */}
       {subTab === 'planner' && (
         <div className="flex flex-col gap-4">
           {/* Playstyle Toggle */}
           <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-900/75 border border-slate-800 rounded-xl p-2.5">
-            <div className="flex gap-1.5">
+            <div className="flex flex-wrap gap-1.5">
               <button
                 onClick={() => updatePlan({ mode: 'recreational' })}
-                className={`px-3.5 py-2 rounded-lg text-xs sm:text-sm font-bold transition cursor-pointer ${
+                className={`px-3.5 py-2 rounded-lg text-left transition cursor-pointer ${
                   planPrefs.mode === 'recreational'
                     ? 'bg-amber-400 text-slate-950 shadow'
                     : 'bg-slate-800 text-slate-300 hover:text-white'
                 }`}
               >
-                Recreational (Basic Strategy)
+                <div className="text-xs sm:text-sm font-bold leading-tight">Recreational (Basic Strategy)</div>
+                <div className={`text-[10px] ${planPrefs.mode === 'recreational' ? 'text-slate-900/80' : 'text-slate-400'}`}>
+                  Not counting cards — plan Vegas swings &amp; limits
+                </div>
               </button>
               <button
                 onClick={() => updatePlan({ mode: 'counting' })}
-                className={`px-3.5 py-2 rounded-lg text-xs sm:text-sm font-bold transition cursor-pointer ${
+                className={`px-3.5 py-2 rounded-lg text-left transition cursor-pointer ${
                   planPrefs.mode === 'counting'
                     ? 'bg-amber-400 text-slate-950 shadow'
                     : 'bg-slate-800 text-slate-300 hover:text-white'
                 }`}
               >
-                Card Counting (Hi-Lo &amp; Kelly)
+                <div className="text-xs sm:text-sm font-bold leading-tight">Card Counting (Hi-Lo &amp; Kelly)</div>
+                <div className={`text-[10px] ${planPrefs.mode === 'counting' ? 'text-slate-900/80' : 'text-slate-400'}`}>
+                  Ramp bets with True Count — check EV &amp; Risk of Ruin
+                </div>
               </button>
             </div>
 
@@ -653,6 +951,36 @@ export function BankrollView() {
                 ))}
               </div>
 
+              {/* Expandable Glossary for Counting Metrics */}
+              <div className="bg-slate-900/75 border border-slate-800 rounded-xl overflow-hidden">
+                <button
+                  onClick={() => setShowCountingGlossary((v) => !v)}
+                  className="w-full flex items-center justify-between px-3.5 py-2.5 text-xs font-bold text-slate-300 hover:text-white cursor-pointer"
+                >
+                  <span className="inline-flex items-center gap-1.5">
+                    <HelpCircle className="w-3.5 h-3.5 text-amber-300" />
+                    What do EV/Hr, Risk of Ruin (RoR), 1 SD, Kelly, and N0 mean?
+                  </span>
+                  {showCountingGlossary ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                </button>
+                {showCountingGlossary && (
+                  <div className="px-3.5 pb-3.5 pt-1 grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs text-slate-300 border-t border-slate-800/80 leading-relaxed">
+                    <p>
+                      <strong className="text-emerald-300">EV / Hour:</strong> Your average long-term hourly profit (or loss) if you play perfect Basic Strategy + this bet spread.
+                    </p>
+                    <p>
+                      <strong className="text-amber-300">Risk of Ruin (RoR):</strong> The probability of losing your entire bankroll to a bad run before your edge plays out. Pros aim for <strong>≤ 5%</strong>.
+                    </p>
+                    <p>
+                      <strong className="text-sky-300">Hourly Swing (1 SD):</strong> Normal 1-hour luck fluctuation. In any single hour you can easily swing ±1 SD even with a positive edge.
+                    </p>
+                    <p>
+                      <strong className="text-purple-300">N0 &amp; Kelly:</strong> <strong>N0</strong> is how many hands it takes for expected profit to match 1 SD of luck. <strong>Kelly</strong> auto-scales bets to your live bankroll (Half/Quarter Kelly cuts swings sharply).
+                    </p>
+                  </div>
+                )}
+              </div>
+
               {/* True Count Bet Ramp Table */}
               <div className="bg-slate-900/85 border border-emerald-900/60 rounded-2xl p-4 overflow-x-auto">
                 <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
@@ -810,9 +1138,14 @@ export function BankrollView() {
           {simReport && chartGeometry && (
             <div className="bg-slate-900/85 border border-emerald-900/60 rounded-2xl p-4 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="text-sm font-bold text-amber-300">
-                  Median Bankroll Trajectory ({simReport.numSessions} sessions × {simReport.handsPerSession} hands)
-                </h3>
+                <div>
+                  <h3 className="text-sm font-bold text-amber-300">
+                    Median Bankroll Trajectory ({simReport.numSessions} sessions × {simReport.handsPerSession} hands)
+                  </h3>
+                  <p className="text-[11px] text-slate-400 mt-0.5">
+                    Each line tracks the middle (median) outcome across {simReport.numSessions} real sessions. Tip: select just 1 strategy above to also see individual lucky/unlucky session curves.
+                  </p>
+                </div>
                 <div className="flex flex-wrap gap-3 text-[11px]">
                   {simReport.results.map((r) => (
                     <span key={r.strategyId} className="inline-flex items-center gap-1.5 text-slate-200 font-semibold">
@@ -919,6 +1252,36 @@ export function BankrollView() {
           {/* Metrics Comparison Table + Takeaways */}
           {simReport && (
             <div className="flex flex-col gap-3">
+              {/* Expandable Simulator Metrics Glossary */}
+              <div className="bg-slate-900/75 border border-slate-800 rounded-xl overflow-hidden">
+                <button
+                  onClick={() => setShowSimGlossary((v) => !v)}
+                  className="w-full flex items-center justify-between px-3.5 py-2.5 text-xs font-bold text-slate-300 hover:text-white cursor-pointer"
+                >
+                  <span className="inline-flex items-center gap-1.5">
+                    <HelpCircle className="w-3.5 h-3.5 text-amber-300" />
+                    How to read these simulator columns (Avg Net vs. Median, Ruin %, Drawdown, EV)
+                  </span>
+                  {showSimGlossary ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                </button>
+                {showSimGlossary && (
+                  <div className="px-3.5 pb-3.5 pt-1 grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs text-slate-300 border-t border-slate-800/80 leading-relaxed">
+                    <p>
+                      <strong className="text-emerald-300">Avg Net vs. Median End:</strong> Watch Martingale here! Its <em>Median</em> can look slightly positive (many small wins), while its <em>Avg Net</em> is dragged down by rare catastrophic wipeouts.
+                    </p>
+                    <p>
+                      <strong className="text-rose-300">Ruin %:</strong> Percentage of simulated sessions that busted all the way down below the table minimum.
+                    </p>
+                    <p>
+                      <strong className="text-amber-300">Avg Drawdown:</strong> Average worst peak-to-trough drop during a session—how scary the roller coaster feels.
+                    </p>
+                    <p>
+                      <strong className="text-sky-300">Realized EV:</strong> Total net profit divided by total dollars wagered across every simulated hand.
+                    </p>
+                  </div>
+                )}
+              </div>
+
               <div className="bg-slate-900/85 border border-emerald-900/60 rounded-2xl p-4 overflow-x-auto">
                 <h3 className="text-sm font-bold text-white mb-2.5">Monte Carlo Results Breakdown</h3>
                 <table className="w-full min-w-[580px] text-xs border-collapse">
